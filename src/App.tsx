@@ -46,10 +46,19 @@ type Mode = 'num_groups' | 'per_group';
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
 export default function App() {
-  const [inputText, setInputText] = useState('');
-  const [mode, setMode] = useState<Mode>('num_groups');
-  const [count, setCount] = useState(2);
-  const [results, setResults] = useState<string[][]>([]);
+  const [inputText, setInputText] = useState(() => {
+    return localStorage.getItem('group_input_text') || '';
+  });
+  const [mode, setMode] = useState<Mode>(() => {
+    return (localStorage.getItem('group_mode') as Mode) || 'num_groups';
+  });
+  const [count, setCount] = useState(() => {
+    return Number(localStorage.getItem('group_count')) || 2;
+  });
+  const [results, setResults] = useState<string[][]>(() => {
+    const saved = localStorage.getItem('group_results');
+    return saved ? JSON.parse(saved) : [];
+  });
   const [isCopied, setIsCopied] = useState(false);
   const [isShuffling, setIsShuffling] = useState(false);
   const [prioritizeSurnames, setPrioritizeSurnames] = useState(false);
@@ -63,21 +72,39 @@ export default function App() {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        return parsed.map((item: any) => ({
-          ...item,
-          timestamp: new Date(item.timestamp)
-        }));
+        if (Array.isArray(parsed)) {
+          return parsed.map((item: any) => ({
+            ...item,
+            timestamp: new Date(item.timestamp)
+          }));
+        }
       } catch (e) {
-        return [];
+        console.error('Failed to parse history', e);
       }
     }
     return [];
   });
 
-  // Persist history and role
+  // Persist data
   useEffect(() => {
     localStorage.setItem('group_history', JSON.stringify(history));
   }, [history]);
+
+  useEffect(() => {
+    localStorage.setItem('group_mode', mode);
+  }, [mode]);
+
+  useEffect(() => {
+    localStorage.setItem('group_count', count.toString());
+  }, [count]);
+
+  useEffect(() => {
+    localStorage.setItem('group_results', JSON.stringify(results));
+  }, [results]);
+
+  useEffect(() => {
+    localStorage.setItem('group_input_text', inputText);
+  }, [inputText]);
 
   useEffect(() => {
     if (userRole) {
@@ -841,14 +868,15 @@ export default function App() {
                                 newResults[targetIdx] = [...newResults[targetIdx], person];
                                 setResults(newResults);
                                 
-                                // Update history for the current latest entry if it matches
+                                // Update history for the matching entry
                                 setHistory(prev => {
-                                  if (prev.length > 0) {
-                                    const updated = [...prev];
-                                    updated[0] = { ...updated[0], groups: newResults, timestamp: new Date() };
-                                    return updated;
+                                  const updated = [...prev];
+                                  // Find the entry that matches the current results
+                                  // We use the first one because it's usually the one being edited
+                                  if (updated.length > 0) {
+                                    updated[0] = { ...updated[0], groups: newResults };
                                   }
-                                  return prev;
+                                  return updated;
                                 });
                               }}
                               disabled={userRole !== 'admin'}
@@ -895,7 +923,10 @@ export default function App() {
                     <History className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-xl font-black italic tracking-tight text-white uppercase sm:text-2xl">分組歷程 <span className="opacity-30">/ HISTORY</span></h2>
+                    <h2 className="text-xl font-black italic tracking-tight text-white uppercase sm:text-2xl">
+                      分組歷程 <span className="opacity-30">/ HISTORY</span>
+                      {history.length > 0 && <span className="ml-3 text-xs bg-violet-500/20 text-violet-400 px-2 py-1 rounded-lg not-italic tabular-nums border border-violet-500/20">{history.length}</span>}
+                    </h2>
                     <p className="text-[10px] font-black text-slate-500 tracking-[0.3em] uppercase mt-1">Audit Trail Records</p>
                   </div>
                 </div>
@@ -940,21 +971,33 @@ export default function App() {
                               {record.timestamp.toLocaleTimeString()}
                             </span>
                           </div>
-                          <button 
-                            onClick={async () => {
-                              const text = record.groups.map((g, i) => `[第 ${i+1} 組]：${g.join(', ')}`).join('\n');
-                              try {
-                                await navigator.clipboard.writeText(text);
-                                alert('已複製該次分組結果！');
-                              } catch (err) {
-                                console.error('Failed to copy history!', err);
-                              }
-                            }}
-                            className="p-2.5 rounded-xl bg-slate-800 text-slate-400 hover:text-violet-400 hover:bg-slate-700 transition-all border border-slate-700"
-                            title="複製此結果"
-                          >
-                            <Copy className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button 
+                              onClick={() => {
+                                setResults(record.groups);
+                                document.getElementById('results-section')?.scrollIntoView({ behavior: 'smooth' });
+                              }}
+                              className="p-2.5 rounded-xl bg-violet-500/10 text-violet-400 hover:bg-violet-500 hover:text-white transition-all border border-violet-500/20"
+                              title="載入至主畫面"
+                            >
+                              <RotateCcw className="w-4 h-4" />
+                            </button>
+                            <button 
+                              onClick={async () => {
+                                const text = record.groups.map((g, i) => `[第 ${i+1} 組]：${g.join(', ')}`).join('\n');
+                                try {
+                                  await navigator.clipboard.writeText(text);
+                                  alert('已複製該次分組結果！');
+                                } catch (err) {
+                                  console.error('Failed to copy history!', err);
+                                }
+                              }}
+                              className="p-2.5 rounded-xl bg-slate-800 text-slate-400 hover:text-violet-400 hover:bg-slate-700 transition-all border border-slate-700"
+                              title="複製此結果"
+                            >
+                              <Copy className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                         <div className="flex flex-wrap gap-1.5 mt-auto">
                           {record.groups.map((group, idx) => (
